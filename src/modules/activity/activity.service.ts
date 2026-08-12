@@ -226,21 +226,6 @@ export const activityService = {
     });
   },
 
-  async logSubscriptionChanged(
-    teamId: string | Types.ObjectId,
-    actorId: string | Types.ObjectId,
-    fromPlan: string,
-    toPlan: string,
-  ): Promise<void> {
-    await safeLog({
-      actor: actorId,
-      team: teamId,
-      type: 'SUBSCRIPTION_CHANGED',
-      message: `Plan cambiado de ${fromPlan} a ${toPlan}`,
-      metadata: { from: fromPlan, to: toPlan },
-    });
-  },
-
   // Classroom module: classrooms are NOT teams, so the aula id travels in
   // metadata and the team/project fields stay empty (same as USER_REGISTERED).
 

@@ -41,12 +41,43 @@ const classroomSchema = new Schema(
   { timestamps: true },
 );
 
-classroomSchema.set('toJSON', jsonTransform);
+/**
+ * The invite code is a shared secret: whoever has it can join the aula. It is
+ * NEVER included in the default JSON, so it can't leak to ALUMNO members
+ * through any endpoint that serializes a classroom (get / join / listMine).
+ * Only teachers get to see it, and only via `classroomToJson(doc, 'PROFESOR')`.
+ * Stripping it here is defense-in-depth against future code paths too.
+ */
+classroomSchema.set('toJSON', {
+  versionKey: false,
+  transform: (_doc: unknown, ret: unknown) => {
+    const r = ret as Record<string, unknown>;
+    r._id = (r._id as { toString(): string }).toString();
+    delete r.inviteCode;
+    return r;
+  },
+});
 
 export type Classroom = InferSchemaType<typeof classroomSchema>;
 export type ClassroomDocument = HydratedDocument<Classroom>;
 
 export const ClassroomModel = model('Classroom', classroomSchema);
+
+/**
+ * Serializes a classroom for a given viewer. The invite code is added back
+ * only for a PROFESOR — students never receive it, so rotating the code
+ * actually locks out anyone who left the aula.
+ */
+export const classroomToJson = (
+  doc: ClassroomDocument,
+  viewerRole: ClassroomRole,
+): Record<string, unknown> => {
+  const json = doc.toJSON() as Record<string, unknown>;
+  if (viewerRole === 'PROFESOR') {
+    json.inviteCode = doc.inviteCode;
+  }
+  return json;
+};
 
 // ---------------------------------------------------------------------------
 // ClassroomMember

@@ -6,8 +6,6 @@ import { resolveTeamMembership } from '../../middlewares/team-context.middleware
 import { createTeamSchema } from './team.validation';
 import { projectController } from '../projects/project.controller';
 import { createProjectSchema } from '../projects/project.validation';
-import { subscriptionController } from '../subscriptions/subscription.controller';
-import { simulateUpgradeSchema } from '../subscriptions/subscription.validation';
 import { requireTeamRole } from '../../middlewares/team-context.middleware';
 import { activityController } from '../activity/activity.controller';
 
@@ -33,19 +31,6 @@ router.post(
   requireTeamRole('OWNER', 'ADMIN'),
   validate(createProjectSchema),
   projectController.create,
-);
-
-router.get(
-  '/:teamId/subscription',
-  resolveTeamMembership(),
-  subscriptionController.getForTeam,
-);
-router.post(
-  '/:teamId/subscription/simulate-upgrade',
-  resolveTeamMembership(),
-  requireTeamRole('OWNER', 'ADMIN'),
-  validate(simulateUpgradeSchema),
-  subscriptionController.simulateUpgrade,
 );
 
 router.get(

@@ -6,7 +6,6 @@ import {
   type DocSectionKey,
 } from './project-doc.model';
 import { ProjectModel } from '../projects/project.model';
-import { SubscriptionModel } from '../subscriptions/subscription.model';
 import { TeamMemberModel } from '../teams/team-member.model';
 import { activityService } from '../activity/activity.service';
 import { githubService } from '../github/github.service';
@@ -16,7 +15,6 @@ import {
   BadRequestError,
   ForbiddenError,
   NotFoundError,
-  PlanLimitError,
 } from '../../shared/errors/http-errors';
 
 interface SectionPatch {
@@ -258,23 +256,12 @@ export const docsService = {
     return this.update(projectId, userId, { sections });
   },
 
-  /**
-   * Download README as a `.md` file. Gated by plan: only teams whose
-   * subscription has `canDownloadReadme: true` are allowed.
-   */
+  /** Download README as a `.md` file. Free in the base (docs/10_DEMONETIZACION). */
   async downloadReadme(
     projectId: string,
     userId: string,
   ): Promise<{ markdown: string; filename: string }> {
-    const { teamId } = await assertProjectAccess(projectId, userId);
-
-    const subscription = await SubscriptionModel.findOne({ team: teamId }).lean();
-    if (!subscription?.limits?.canDownloadReadme) {
-      throw new PlanLimitError(
-        'Tu plan actual no permite descargar el README. Cambia de plan para habilitarlo.',
-        { feature: 'canDownloadReadme', currentPlan: subscription?.plan ?? 'FREE' },
-      );
-    }
+    await assertProjectAccess(projectId, userId);
 
     const { markdown, projectName } = await this.generateReadme(projectId, userId);
     const slug = projectName

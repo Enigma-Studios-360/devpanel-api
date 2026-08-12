@@ -1,10 +1,10 @@
 /* eslint-disable no-console */
 /**
- * Seed script — creates demo users with every role, a realistic STARTER
- * team ("DevHub Demo") with three projects connected to real public GitHub
- * repos and a Kanban full of tasks, plus a FREE solo team to demo the plan
- * limit. Idempotent: re-running never duplicates data nor overwrites
- * existing passwords.
+ * Seed script — creates demo users with every role, a "DevHub Demo" team with
+ * three projects connected to real public GitHub repos and a Kanban full of
+ * tasks, plus a second solo team. Idempotent: re-running never duplicates data
+ * nor overwrites existing passwords. DevHub is free — no plans/subscriptions
+ * (docs/10_DEMONETIZACION).
  *
  * Run with:  npm run db:seed   (or, for a clean wipe first: npm run db:reset -- --yes)
  */
@@ -16,11 +16,9 @@ import { connectDatabase, disconnectDatabase } from '../config/database';
 import { UserModel, type UserDocument } from '../modules/users/user.model';
 import { TeamModel, type TeamDocument } from '../modules/teams/team.model';
 import { TeamMemberModel } from '../modules/teams/team-member.model';
-import { SubscriptionModel } from '../modules/subscriptions/subscription.model';
 import { ProjectModel, type ProjectDocument } from '../modules/projects/project.model';
 import { TaskModel } from '../modules/tasks/task.model';
 import { ActivityLogModel } from '../modules/activity/activity.model';
-import { PLAN_LIMITS, type PlanCode } from '../shared/constants/plans';
 import type { TeamRole } from '../shared/constants/roles';
 import type { ProjectStatus } from '../shared/constants/project-status';
 import type { TaskStatus, TaskPriority } from '../shared/constants/task-status';
@@ -72,7 +70,6 @@ const USERS: SeedUser[] = [
 const DEMO_TEAM = {
   name: 'DevHub Demo',
   slug: 'devhub-demo',
-  plan: 'STARTER' as PlanCode,
 };
 
 const DEMO_MEMBERSHIPS: SeedMembership[] = [
@@ -130,16 +127,15 @@ const DEMO_PROJECTS: SeedProject[] = [
   },
 ];
 
-const FREE_TEAM = {
-  name: 'Free Tier Demo',
-  slug: 'free-tier-demo',
-  plan: 'FREE' as PlanCode,
+const SOLO_TEAM = {
+  name: 'Sandbox',
+  slug: 'sandbox',
 };
 
-const FREE_PROJECT: SeedProject = {
+const SOLO_PROJECT: SeedProject = {
   name: 'Portfolio personal',
   slug: 'portfolio-personal',
-  description: 'Proyecto en plan FREE — sirve para demostrar el límite de 1 proyecto activo.',
+  description: 'Proyecto personal de ejemplo (un solo miembro).',
   status: 'PLANNING',
   stack: ['Astro', 'Tailwind'],
   github: { owner: 'withastro', repo: 'astro', defaultBranch: 'main' },
@@ -182,22 +178,15 @@ const upsertUser = async (seed: SeedUser): Promise<UpsertResult> => {
 };
 
 const upsertTeam = async (
-  config: { name: string; slug: string; plan: PlanCode },
+  config: { name: string; slug: string },
   ownerId: Types.ObjectId,
 ): Promise<TeamDocument> => {
   const existing = await TeamModel.findOne({ slug: config.slug });
-  if (existing) {
-    if (existing.plan !== config.plan) {
-      existing.plan = config.plan;
-      await existing.save();
-    }
-    return existing;
-  }
+  if (existing) return existing;
   return TeamModel.create({
     name: config.name,
     slug: config.slug,
     owner: ownerId,
-    plan: config.plan,
   });
 };
 
@@ -221,28 +210,6 @@ const upsertMembership = async (
     existing.role = role;
     existing.status = 'ACTIVE';
     if (!existing.joinedAt) existing.joinedAt = new Date();
-    await existing.save();
-  }
-};
-
-const upsertSubscription = async (
-  teamId: Types.ObjectId,
-  plan: PlanCode,
-): Promise<void> => {
-  const existing = await SubscriptionModel.findOne({ team: teamId });
-  if (!existing) {
-    await SubscriptionModel.create({
-      team: teamId,
-      plan,
-      status: 'ACTIVE',
-      limits: PLAN_LIMITS[plan],
-    });
-    return;
-  }
-  if (existing.plan !== plan) {
-    existing.plan = plan;
-    existing.limits = PLAN_LIMITS[plan];
-    existing.status = 'ACTIVE';
     await existing.save();
   }
 };
@@ -326,8 +293,8 @@ const printSummary = (): void => {
   line('  outsider@devpanel.dev          Erika External      (no es miembro)');
   sep();
   line('  Equipos creados:');
-  line(`    · "${DEMO_TEAM.name}" (${DEMO_TEAM.plan}) — 3 proyectos con repos + tareas`);
-  line(`    · "${FREE_TEAM.name}" (${FREE_TEAM.plan}) — 1 proyecto, solo Olivia`);
+  line(`    · "${DEMO_TEAM.name}" — 3 proyectos con repos + tareas`);
+  line(`    · "${SOLO_TEAM.name}" — 1 proyecto, solo Olivia`);
   sep();
   line('  Repos conectados (públicos): angular/components, expressjs/express,');
   line('  vercel/vercel, withastro/astro. La pestaña GitHub muestra datos reales.');
@@ -361,9 +328,8 @@ const main = async (): Promise<void> => {
 
   const olivia = users.get('owner@devpanel.dev')!;
 
-  console.log(`\n[seed] Equipo "${DEMO_TEAM.name}" (${DEMO_TEAM.plan})…`);
+  console.log(`\n[seed] Equipo "${DEMO_TEAM.name}"…`);
   const demoTeam = await upsertTeam(DEMO_TEAM, olivia._id);
-  await upsertSubscription(demoTeam._id, DEMO_TEAM.plan);
   for (const m of DEMO_MEMBERSHIPS) {
     const user = users.get(m.email)!;
     await upsertMembership(demoTeam._id, user._id, m.role);
@@ -381,13 +347,12 @@ const main = async (): Promise<void> => {
     console.log(`  ✓ ${p.name} [${p.status}]${repo}  (+${made} tareas)`);
   }
 
-  console.log(`\n[seed] Equipo "${FREE_TEAM.name}" (${FREE_TEAM.plan}) — solo Olivia…`);
-  const freeTeam = await upsertTeam(FREE_TEAM, olivia._id);
-  await upsertSubscription(freeTeam._id, FREE_TEAM.plan);
-  await upsertMembership(freeTeam._id, olivia._id, 'OWNER');
-  const freeProject = await upsertProject(freeTeam._id, olivia._id, FREE_PROJECT);
-  totalTasks += await seedTasks(freeProject, FREE_PROJECT.tasks, olivia._id, users);
-  console.log(`  → team _id=${freeTeam._id}`);
+  console.log(`\n[seed] Equipo "${SOLO_TEAM.name}" — solo Olivia…`);
+  const soloTeam = await upsertTeam(SOLO_TEAM, olivia._id);
+  await upsertMembership(soloTeam._id, olivia._id, 'OWNER');
+  const soloProject = await upsertProject(soloTeam._id, olivia._id, SOLO_PROJECT);
+  totalTasks += await seedTasks(soloProject, SOLO_PROJECT.tasks, olivia._id, users);
+  console.log(`  → team _id=${soloTeam._id}`);
 
   const [userCount, teamCount, memberCount, projectCount, taskCount, activityCount] =
     await Promise.all([

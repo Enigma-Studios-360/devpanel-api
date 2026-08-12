@@ -119,7 +119,12 @@ export const classroomService = {
     const countMap = new Map(counts.map((c) => [c._id.toString(), c.total]));
 
     return withClassroom.map((m) => {
-      const classroom = m.classroomId as unknown as { _id: Types.ObjectId };
+      const classroom = m.classroomId as unknown as Record<string, unknown> & {
+        _id: Types.ObjectId;
+      };
+      // `.lean()` skips the schema toJSON transform, so the invite code is
+      // present on the raw doc — strip it unless this member is a PROFESOR.
+      if (m.role !== 'PROFESOR') delete classroom.inviteCode;
       return {
         classroom,
         role: m.role,
@@ -396,7 +401,10 @@ export const classroomService = {
     if (input.templateRepoFullName !== undefined) {
       assignment.templateRepoFullName = input.templateRepoFullName;
     }
-    if (input.dueAt !== undefined) assignment.dueAt = new Date(input.dueAt);
+    if (input.dueAt !== undefined) {
+      // null clears the due date; a string sets it.
+      assignment.dueAt = input.dueAt === null ? undefined : new Date(input.dueAt);
+    }
     await assignment.save();
     return assignment;
   },

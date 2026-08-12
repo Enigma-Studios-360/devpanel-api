@@ -4,6 +4,7 @@ import { validate } from '../../middlewares/validate.middleware';
 import {
   resolveClassroomMembership,
   requireClassroomRole,
+  requireActiveClassroom,
 } from '../../middlewares/classroom-context.middleware';
 import { classroomController } from './classroom.controller';
 import {
@@ -40,6 +41,7 @@ router.patch(
 router.post(
   '/:classroomId/invite-code/rotate',
   resolveClassroomMembership(),
+  requireActiveClassroom,
   requireClassroomRole('PROFESOR'),
   classroomController.rotateInviteCode,
 );
@@ -59,6 +61,7 @@ router.delete(
 router.post(
   '/:classroomId/assignments',
   resolveClassroomMembership(),
+  requireActiveClassroom,
   requireClassroomRole('PROFESOR'),
   validate(createAssignmentSchema),
   classroomController.createAssignment,
@@ -76,6 +79,7 @@ router.get(
 router.patch(
   '/:classroomId/assignments/:assignmentId',
   resolveClassroomMembership(),
+  requireActiveClassroom,
   requireClassroomRole('PROFESOR'),
   validate(updateAssignmentSchema),
   classroomController.updateAssignment,
@@ -83,6 +87,7 @@ router.patch(
 router.post(
   '/:classroomId/assignments/:assignmentId/submit',
   resolveClassroomMembership(),
+  requireActiveClassroom,
   requireClassroomRole('ALUMNO'),
   validate(submitAssignmentSchema),
   classroomController.submit,

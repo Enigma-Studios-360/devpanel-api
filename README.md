@@ -91,11 +91,12 @@ src/
 ├── middlewares/                # auth (JWT), roles por equipo, team-context,
 │                               # plan-limits, validate (Zod), errores
 ├── shared/                     # AppError, constants (roles/planes), utils, types
-└── modules/                    # 17 módulos: controller + service + validation + routes
+└── modules/                    # 18 módulos: controller + service + validation + routes
     ├── auth, users, teams, projects, tasks, activity
     ├── files, docs, notifications, search, dashboard
     ├── github (OAuth por usuario + Octokit), imports ("Sube tu proyecto")
     ├── deploy (Vercel), arcade, subscriptions, assistant
+    └── classroom (Aulas: roles por aula, entregas con recibo server-side)
 ```
 
 Convenciones: controllers ligeros, lógica en services, validación Zod en

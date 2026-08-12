@@ -88,7 +88,8 @@ const EDITOR_DIRS = new Set(['.idea', '.vs']);
 
 const CACHE_DIRS = new Set(['.cache', '.parcel-cache', '.angular', 'coverage', '.nyc_output', '.turbo']);
 
-const classify = (entryPath: string, sizeBytes: number): ExclusionCategory | null => {
+/** Exported for the smoke tests — pure, no I/O. */
+export const classify = (entryPath: string, sizeBytes: number): ExclusionCategory | null => {
   const parts = entryPath.split('/').filter(Boolean);
   const base = (parts[parts.length - 1] ?? '').toLowerCase();
 

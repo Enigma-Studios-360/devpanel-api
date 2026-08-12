@@ -18,7 +18,6 @@ import { projectRouter } from './modules/projects/project.routes';
 import { taskRouter } from './modules/tasks/task.routes';
 import { activityRouter } from './modules/activity/activity.routes';
 import { docsRouter } from './modules/docs/docs.routes';
-import { subscriptionRouter } from './modules/subscriptions/subscription.routes';
 import { notificationRouter } from './modules/notifications/notification.routes';
 import { fileRouter } from './modules/files/file.routes';
 import { githubRouter } from './modules/github/github.routes';
@@ -91,15 +90,16 @@ export const createApp = (): Express => {
           'tasks',
           'activity',
           'docs',
-          'subscriptions',
           'notifications',
           'files',
           'github',
           'deploy',
           'assistant',
           'dashboard',
+          'search',
           'arcade',
           'classrooms',
+          'imports', // nested under /api/projects/:id/import
         ],
       }),
     );
@@ -113,7 +113,6 @@ export const createApp = (): Express => {
   app.use('/api/tasks', taskRouter);
   app.use('/api/activity', activityRouter);
   app.use('/api/docs', docsRouter);
-  app.use('/api', subscriptionRouter); // exposes GET /api/plans
   app.use('/api/notifications', notificationRouter);
   app.use('/api/files', fileRouter);
   app.use('/api/github', githubRouter);

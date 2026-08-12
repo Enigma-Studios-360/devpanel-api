@@ -1,5 +1,6 @@
 import type { RequestHandler } from 'express';
 import { classroomService } from './classroom.service';
+import { classroomToJson } from './classroom.model';
 import { ok } from '../../shared/types/api-response';
 import { getParam } from '../../shared/utils/request';
 
@@ -16,7 +17,9 @@ export const classroomController = {
         req.user!.id,
         req.body,
       );
-      res.status(201).json(ok({ classroom, membership }));
+      res.status(201).json(
+        ok({ classroom: classroomToJson(classroom, membership.role), membership }),
+      );
     } catch (error) {
       next(error);
     }
@@ -37,7 +40,13 @@ export const classroomController = {
         req.user!.id,
         (req.body as { inviteCode: string }).inviteCode,
       );
-      res.json(ok({ classroom, membership, alreadyMember }));
+      res.json(
+        ok({
+          classroom: classroomToJson(classroom, membership.role),
+          membership,
+          alreadyMember,
+        }),
+      );
     } catch (error) {
       next(error);
     }
@@ -47,7 +56,7 @@ export const classroomController = {
     try {
       res.json(
         ok({
-          classroom: req.classroom!.toJSON(),
+          classroom: classroomToJson(req.classroom!, req.classroomMembership!.role),
           role: req.classroomMembership!.role,
         }),
       );
@@ -59,7 +68,7 @@ export const classroomController = {
   update: (async (req, res, next) => {
     try {
       const classroom = await classroomService.update(req.classroom!, req.body);
-      res.json(ok({ classroom }));
+      res.json(ok({ classroom: classroomToJson(classroom, req.classroomMembership!.role) }));
     } catch (error) {
       next(error);
     }
@@ -68,7 +77,7 @@ export const classroomController = {
   rotateInviteCode: (async (req, res, next) => {
     try {
       const classroom = await classroomService.rotateInviteCode(req.classroom!);
-      res.json(ok({ classroom }));
+      res.json(ok({ classroom: classroomToJson(classroom, req.classroomMembership!.role) }));
     } catch (error) {
       next(error);
     }

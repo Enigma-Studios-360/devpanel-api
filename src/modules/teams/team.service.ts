@@ -1,7 +1,6 @@
 import { Types } from 'mongoose';
 import { TeamModel, type TeamDocument } from './team.model';
 import { TeamMemberModel } from './team-member.model';
-import { SubscriptionModel } from '../subscriptions/subscription.model';
 import { ProjectModel } from '../projects/project.model';
 import { UserModel } from '../users/user.model';
 import { activityService } from '../activity/activity.service';
@@ -10,7 +9,6 @@ import {
   ConflictError,
   NotFoundError,
 } from '../../shared/errors/http-errors';
-import { PLAN_LIMITS } from '../../shared/constants/plans';
 
 interface CreateTeamInput {
   name: string;
@@ -39,7 +37,6 @@ export const teamService = {
       name: input.name.trim(),
       slug,
       owner: new Types.ObjectId(actorId),
-      plan: 'FREE',
     });
 
     await TeamMemberModel.create({
@@ -48,13 +45,6 @@ export const teamService = {
       role: 'OWNER',
       status: 'ACTIVE',
       joinedAt: new Date(),
-    });
-
-    await SubscriptionModel.create({
-      team: team._id,
-      plan: 'FREE',
-      status: 'ACTIVE',
-      limits: PLAN_LIMITS.FREE,
     });
 
     await activityService.logTeamCreated(team._id, actorId, team.name);

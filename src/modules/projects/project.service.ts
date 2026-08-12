@@ -1,6 +1,5 @@
 import { Types } from 'mongoose';
 import { ProjectModel, type ProjectDocument } from './project.model';
-import { SubscriptionModel } from '../subscriptions/subscription.model';
 import { ActivityLogModel } from '../activity/activity.model';
 import { TeamModel } from '../teams/team.model';
 import { TeamMemberModel } from '../teams/team-member.model';
@@ -8,13 +7,13 @@ import { activityService } from '../activity/activity.service';
 import { taskService } from '../tasks/task.service';
 import { docsService } from '../docs/docs.service';
 import { slugify } from '../../shared/utils/slugify';
+import { env } from '../../config/env';
 import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
-  PlanLimitError,
+  QuotaExceededError,
 } from '../../shared/errors/http-errors';
-import { PLAN_LIMITS, type PlanCode } from '../../shared/constants/plans';
 import type { ProjectStatus } from '../../shared/constants/project-status';
 
 interface CreateProjectInput {
@@ -47,22 +46,18 @@ const ensureUniqueSlugForTeam = async (
 };
 
 const enforceProjectLimit = async (teamId: Types.ObjectId): Promise<void> => {
-  const subscription = await SubscriptionModel.findOne({ team: teamId }).lean();
-  const limits = subscription?.limits ?? PLAN_LIMITS.FREE;
+  // Instance limit (operator config), not a paid plan — docs/10_DEMONETIZACION.
+  const max = env.instanceLimits.maxProjectsPerTeam;
 
   const activeCount = await ProjectModel.countDocuments({
     team: teamId,
     status: { $ne: 'ARCHIVED' },
   });
 
-  if (activeCount >= limits.maxProjects) {
-    throw new PlanLimitError(
-      `Tu plan permite ${limits.maxProjects} proyecto(s) activo(s). Archiva uno o haz upgrade para crear más.`,
-      {
-        currentPlan: subscription?.plan ?? 'FREE',
-        maxProjects: limits.maxProjects,
-        activeProjects: activeCount,
-      },
+  if (activeCount >= max) {
+    throw new QuotaExceededError(
+      `Este equipo alcanzó el límite de ${max} proyecto(s) activo(s) de esta instancia. Archiva uno para crear más.`,
+      { maxProjects: max, activeProjects: activeCount },
     );
   }
 };
@@ -234,18 +229,15 @@ export const projectService = {
 
   async dashboard(projectId: string): Promise<unknown> {
     const project = await this.getById(projectId);
-    const [team, subscription, recentActivity, taskMetrics, docPercent] =
-      await Promise.all([
-        TeamModel.findById(project.team).lean(),
-        SubscriptionModel.findOne({ team: project.team }).lean(),
-        ActivityLogModel.find({ project: project._id })
-          .sort({ createdAt: -1 })
-          .limit(10)
-          .populate('actor', 'name avatarUrl')
-          .lean(),
-        taskService.metricsForProject(projectId),
-        docsService.completionFor(projectId),
-      ]);
+    const [recentActivity, taskMetrics, docPercent] = await Promise.all([
+      ActivityLogModel.find({ project: project._id })
+        .sort({ createdAt: -1 })
+        .limit(10)
+        .populate('actor', 'name avatarUrl')
+        .lean(),
+      taskService.metricsForProject(projectId),
+      docsService.completionFor(projectId),
+    ]);
 
     return {
       project,
@@ -254,10 +246,6 @@ export const projectService = {
         documentationPercent: docPercent,
       },
       recentActivity,
-      plan: {
-        code: (subscription?.plan ?? team?.plan ?? 'FREE') as PlanCode,
-        limits: subscription?.limits ?? PLAN_LIMITS.FREE,
-      },
     };
   },
 

@@ -4,7 +4,6 @@ import { env } from '../../config/env';
 import { UserModel } from '../users/user.model';
 import { decryptSecret } from '../../shared/utils/crypto';
 import { ProjectModel, type ProjectDocument } from '../projects/project.model';
-import { SubscriptionModel } from '../subscriptions/subscription.model';
 import { TeamMemberModel } from '../teams/team-member.model';
 import { activityService } from '../activity/activity.service';
 import { AppError } from '../../shared/errors/AppError';
@@ -12,7 +11,6 @@ import {
   BadRequestError,
   ForbiddenError,
   NotFoundError,
-  PlanLimitError,
 } from '../../shared/errors/http-errors';
 import {
   STACK_RULES,
@@ -284,16 +282,7 @@ export const githubService = {
       return wrapGithubError(error);
     }
 
-    if (info.isPrivate) {
-      const subscription = await SubscriptionModel.findOne({ team: teamId }).lean();
-      if (!subscription?.limits?.canUseGithubPrivateRepos) {
-        throw new PlanLimitError(
-          'Tu plan actual no permite vincular repos privados de GitHub. ' +
-            'Cambia a PRO o superior.',
-          { feature: 'canUseGithubPrivateRepos', currentPlan: subscription?.plan ?? 'FREE' },
-        );
-      }
-    }
+    // Private repos are free in the base (docs/10_DEMONETIZACION) — no gate.
 
     project.githubOwner = info.owner;
     project.githubRepo = info.repo;

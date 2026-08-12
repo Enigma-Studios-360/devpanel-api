@@ -2,21 +2,19 @@ import fs from 'fs';
 import { Types } from 'mongoose';
 import { ProjectFileModel } from './file.model';
 import { ProjectModel } from '../projects/project.model';
-import { TeamModel } from '../teams/team.model';
 import { activityService } from '../activity/activity.service';
+import { env } from '../../config/env';
 import {
   BadRequestError,
   NotFoundError,
-  PlanLimitError,
+  QuotaExceededError,
 } from '../../shared/errors/http-errors';
-import { PLAN_LIMITS, type PlanCode } from '../../shared/constants/plans';
 
 const MB = 1024 * 1024;
 
 export interface StorageUsage {
   usedBytes: number;
   limitBytes: number;
-  plan: PlanCode;
 }
 
 /** Best-effort unlink; the DB document is the source of truth. */
@@ -25,18 +23,13 @@ const safeUnlink = (absolutePath: string): void => {
 };
 
 /**
- * Storage is metered per TEAM (the plan lives on the team): the sum of every
- * file across all of the team's projects counts against `maxStorageMb`.
+ * Storage is metered per TEAM: the sum of every file across all of the team's
+ * projects counts against the instance's `maxStorageMb` (operator config, not a
+ * paid plan — docs/10_DEMONETIZACION).
  */
 const getTeamStorageUsage = async (
   teamId: Types.ObjectId,
 ): Promise<StorageUsage> => {
-  const team = await TeamModel.findById(teamId).select('plan').lean();
-  if (!team) throw new NotFoundError('Team not found');
-
-  const plan = (team.plan ?? 'FREE') as PlanCode;
-  const limits = PLAN_LIMITS[plan] ?? PLAN_LIMITS.FREE;
-
   const projects = await ProjectModel.find({ team: teamId })
     .select('_id')
     .lean();
@@ -47,8 +40,7 @@ const getTeamStorageUsage = async (
 
   return {
     usedBytes: totals[0]?.total ?? 0,
-    limitBytes: limits.maxStorageMb * MB,
-    plan,
+    limitBytes: env.instanceLimits.maxStorageMb * MB,
   };
 };
 
@@ -90,9 +82,9 @@ export const fileService = {
     const usage = await getTeamStorageUsage(project.team);
     if (usage.usedBytes + file.size > usage.limitBytes) {
       safeUnlink(file.path);
-      throw new PlanLimitError(
-        `El plan ${usage.plan} permite ${usage.limitBytes / MB} MB de archivos y el equipo ya usa ${Math.round(usage.usedBytes / MB)} MB`,
-        { usedBytes: usage.usedBytes, limitBytes: usage.limitBytes, plan: usage.plan },
+      throw new QuotaExceededError(
+        `Esta instancia permite ${usage.limitBytes / MB} MB de archivos por equipo y ya se usan ${Math.round(usage.usedBytes / MB)} MB.`,
+        { usedBytes: usage.usedBytes, limitBytes: usage.limitBytes },
       );
     }
 
@@ -157,7 +149,7 @@ export const fileService = {
       return { usage: await getTeamStorageUsage(project.team) };
     }
     return {
-      usage: { usedBytes: 0, limitBytes: PLAN_LIMITS.FREE.maxStorageMb * MB, plan: 'FREE' },
+      usage: { usedBytes: 0, limitBytes: env.instanceLimits.maxStorageMb * MB },
     };
   },
 };

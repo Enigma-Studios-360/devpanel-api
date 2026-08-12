@@ -11,10 +11,16 @@ const repoFullName = z
   .trim()
   .regex(OWNER_REPO_REGEX, 'Debe tener formato owner/repo');
 
-/** Same flexible-date style used by tasks/projects: ISO-parseable string. */
+/**
+ * ISO-parseable, non-empty date string. An empty string is rejected (it would
+ * otherwise slip through to `new Date('')` → Invalid Date → a 500). To CLEAR a
+ * previously set dueAt, send `null` (see the update schema).
+ */
 const flexibleDate = z
   .string()
-  .refine((v) => !v || !Number.isNaN(Date.parse(v)), 'Invalid date');
+  .trim()
+  .min(1, 'Invalid date')
+  .refine((v) => !Number.isNaN(Date.parse(v)), 'Invalid date');
 
 export const createClassroomSchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -47,7 +53,8 @@ export const updateAssignmentSchema = z.object({
   title: z.string().trim().min(1).max(200).optional(),
   instructions: z.string().max(20000).optional(),
   templateRepoFullName: repoFullName.optional(),
-  dueAt: flexibleDate.optional(),
+  // `null` clears the due date; a string sets it; omitting leaves it unchanged.
+  dueAt: flexibleDate.nullable().optional(),
 }).strict();
 
 export const submitAssignmentSchema = z.object({

@@ -36,8 +36,13 @@ export class UnprocessableError extends AppError {
   }
 }
 
-export class PlanLimitError extends AppError {
-  constructor(message = 'Plan limit reached', details?: unknown) {
-    super(message, 402, 'PLAN_LIMIT_REACHED', details);
+/**
+ * Raised when an instance/operator limit is exceeded (e.g. project or storage
+ * cap). Not a paywall — the base is free (docs/10_DEMONETIZACION); the operator
+ * configures these caps via env.
+ */
+export class QuotaExceededError extends AppError {
+  constructor(message = 'Quota exceeded', details?: unknown) {
+    super(message, 429, 'QUOTA_EXCEEDED', details);
   }
 }

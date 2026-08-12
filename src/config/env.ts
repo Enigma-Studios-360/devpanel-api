@@ -25,6 +25,19 @@ export const env = {
 
   uploadDir: process.env.UPLOAD_DIR ?? 'uploads',
 
+  /**
+   * Instance limits — operator config for a self-hosted DevHub. These are NOT
+   * a paid "plan": DevHub base is free (see docs/10_DEMONETIZACION). Defaults
+   * are generous; a self-host operator raises/lowers them via env to protect a
+   * public deployment from abuse.
+   */
+  instanceLimits: {
+    maxProjectsPerTeam: Number(process.env.INSTANCE_MAX_PROJECTS_PER_TEAM ?? 20),
+    maxStorageMb: Number(process.env.INSTANCE_MAX_STORAGE_MB ?? 500),
+    /** Weekly assistant message quota per user (controls DeepSeek spend). */
+    assistantWeeklyQuota: Number(process.env.ASSISTANT_WEEKLY_QUOTA ?? 50),
+  },
+
   githubToken: process.env.GITHUB_TOKEN ?? '',
 
   /**
@@ -59,8 +72,8 @@ export const env = {
    */
   assistantRatePerMinute: Number(process.env.ASSISTANT_RATE_PER_MINUTE ?? 12),
   /**
-   * Emails that bypass the per-plan WEEKLY assistant quota (your own tester
-   * account). Comma-separated, case-insensitive. Example in .env:
+   * Emails that bypass the WEEKLY assistant quota (your own tester account).
+   * Comma-separated, case-insensitive. Example in .env:
    *   ASSISTANT_POWER_EMAILS=owner@devpanel.dev,tu-correo@gmail.com
    */
   assistantPowerEmails: (process.env.ASSISTANT_POWER_EMAILS ?? '')

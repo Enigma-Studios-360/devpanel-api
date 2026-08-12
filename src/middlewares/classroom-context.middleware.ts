@@ -80,6 +80,20 @@ export const resolveClassroomMembership = (
 };
 
 /**
+ * Blocks write operations on an archived aula (409 CLASSROOM_ARCHIVED). Reads
+ * stay open, and editing the aula itself is deliberately NOT gated by this so a
+ * PROFESOR can still un-archive it. Must run after `resolveClassroomMembership`.
+ */
+export const requireActiveClassroom: RequestHandler = (req, _res, next) => {
+  if (req.classroom?.archived) {
+    return next(
+      new AppError('This classroom is archived', 409, 'CLASSROOM_ARCHIVED'),
+    );
+  }
+  return next();
+};
+
+/**
  * Requires that the resolved classroom role is one of `allowed`.
  * Must run after `resolveClassroomMembership`.
  */

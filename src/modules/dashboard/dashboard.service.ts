@@ -1,13 +1,11 @@
 import { Types } from 'mongoose';
 import { TeamMemberModel } from '../teams/team-member.model';
 import { TeamModel } from '../teams/team.model';
-import { SubscriptionModel } from '../subscriptions/subscription.model';
 import { ProjectModel, type ProjectDocument } from '../projects/project.model';
 import { TaskModel } from '../tasks/task.model';
 import { ActivityLogModel } from '../activity/activity.model';
 import { activityService } from '../activity/activity.service';
 import { slugify } from '../../shared/utils/slugify';
-import { PLAN_LIMITS } from '../../shared/constants/plans';
 import { ConflictError } from '../../shared/errors/http-errors';
 
 /**
@@ -284,7 +282,6 @@ export const dashboardService = {
       name: teamName,
       slug,
       owner: userObjId,
-      plan: 'FREE',
     });
 
     await TeamMemberModel.create({
@@ -293,13 +290,6 @@ export const dashboardService = {
       role: 'OWNER',
       status: 'ACTIVE',
       joinedAt: new Date(),
-    });
-
-    await SubscriptionModel.create({
-      team: team._id,
-      plan: 'FREE',
-      status: 'ACTIVE',
-      limits: PLAN_LIMITS.FREE,
     });
 
     const project: ProjectDocument = await ProjectModel.create({

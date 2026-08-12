@@ -2,10 +2,7 @@ import { Types } from 'mongoose';
 import { env } from '../../config/env';
 import { AppError } from '../../shared/errors/AppError';
 import { UserModel } from '../users/user.model';
-import { TeamMemberModel } from '../teams/team-member.model';
-import { TeamModel } from '../teams/team.model';
 import { AssistantUsageModel } from './assistant-usage.model';
-import type { PlanCode } from '../../shared/constants/plans';
 import type { ChatInput } from './assistant.validation';
 
 /**
@@ -84,32 +81,16 @@ const consumeRate = (userId: string): void => {
   existing.count += 1;
 };
 
-// --- Weekly per-plan quota --------------------------------------------------
+// --- Weekly assistant quota -------------------------------------------------
 //
 // On top of the burst limiter above, each user gets a WEEKLY budget of
-// assistant messages that scales with their plan tier. This keeps total
-// DeepSeek spend predictable no matter how many users sign up. Each message
-// costs roughly $0.0006, so even the top tier maxed out is well under a
-// dollar a week — tweak the numbers here to match your DeepSeek balance.
-
-const WEEKLY_QUOTA_BY_PLAN: Record<PlanCode, number> = {
-  FREE: 15,
-  STARTER: 50,
-  PRO: 200,
-  TEAM: 500,
-  SCHOOL: 1000,
-};
+// assistant messages so total DeepSeek spend stays predictable no matter how
+// many users sign up. This is NOT a paid plan — it's an instance/operator cap
+// (env.instanceLimits.assistantWeeklyQuota, docs/10_DEMONETIZACION). Each
+// message costs roughly $0.0006, so even a generous cap is cents per week.
 
 /** Effectively-unlimited quota for "power" users (your tester account). */
 const POWER_USER_WEEKLY_QUOTA = 100_000;
-
-const PLAN_RANK: Record<PlanCode, number> = {
-  FREE: 0,
-  STARTER: 1,
-  PRO: 2,
-  TEAM: 3,
-  SCHOOL: 4,
-};
 
 /** ISO-week bucket key, e.g. "2026-W23". Resets the weekly counter. */
 const isoWeekKey = (d: Date = new Date()): string => {
@@ -123,30 +104,7 @@ const isoWeekKey = (d: Date = new Date()): string => {
   return `${date.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
 };
 
-/** Highest plan among the user's active teams (defaults to FREE). */
-const resolveUserPlan = async (userId: string): Promise<PlanCode> => {
-  const memberships = await TeamMemberModel.find({
-    user: new Types.ObjectId(userId),
-    status: 'ACTIVE',
-  })
-    .select('team')
-    .lean();
-  if (memberships.length === 0) return 'FREE';
-  const teams = await TeamModel.find({
-    _id: { $in: memberships.map((m) => m.team) },
-  })
-    .select('plan')
-    .lean();
-  let best: PlanCode = 'FREE';
-  for (const t of teams) {
-    const plan = (t.plan as PlanCode) ?? 'FREE';
-    if ((PLAN_RANK[plan] ?? 0) > PLAN_RANK[best]) best = plan;
-  }
-  return best;
-};
-
 export interface AssistantQuota {
-  plan: PlanCode;
   isPowerUser: boolean;
   quota: number;
   used: number;
@@ -159,8 +117,9 @@ const getQuotaInfo = async (userId: string): Promise<AssistantQuota> => {
   const email = (user?.email ?? '').toLowerCase();
   const isPowerUser = email !== '' && env.assistantPowerEmails.includes(email);
 
-  const plan = isPowerUser ? ('SCHOOL' as PlanCode) : await resolveUserPlan(userId);
-  const quota = isPowerUser ? POWER_USER_WEEKLY_QUOTA : WEEKLY_QUOTA_BY_PLAN[plan];
+  const quota = isPowerUser
+    ? POWER_USER_WEEKLY_QUOTA
+    : env.instanceLimits.assistantWeeklyQuota;
 
   const periodKey = isoWeekKey();
   const usage = await AssistantUsageModel.findOne({
@@ -172,7 +131,6 @@ const getQuotaInfo = async (userId: string): Promise<AssistantQuota> => {
   const used = usage?.count ?? 0;
 
   return {
-    plan,
     isPowerUser,
     quota,
     used,
@@ -200,8 +158,10 @@ const incrementWeeklyUsage = async (
 
 // --- Prompt -----------------------------------------------------------------
 
-const SYSTEM_PROMPT = `Eres el asistente de DevHub, una plataforma SaaS para que equipos de \
-desarrollo organicen proyectos, tareas Kanban, documentación, GitHub y deploys.
+const SYSTEM_PROMPT = `Eres el asistente de DevHub, una plataforma OPEN SOURCE (AGPLv3, \
+self-host) para que equipos de desarrollo organicen proyectos, tareas Kanban, \
+documentación, GitHub y deploys. DevHub es GRATIS: no hay planes de pago, ni \
+"upgrade", ni precios. NUNCA menciones planes, tiers ni precios.
 
 Hablas español por defecto. Eres directo y conciso (máximo 3 párrafos cortos), \
 sin emojis, sin Markdown decorativo, sin listas si una frase basta. Usas un \
@@ -210,36 +170,32 @@ tono profesional pero cercano.
 ## Lo que DevHub hace HOY (no inventes nada fuera de esto)
 
 - Auth con email/password (bcrypt + JWT) y roles por equipo: OWNER, ADMIN, DEVELOPER, VIEWER.
-- Equipos con planes simulados: FREE (1 proyecto, 3 miembros), STARTER ($9, 3 proyectos), \
-PRO ($19, 10 proyectos + repos privados), TEAM ($49, 25 proyectos), SCHOOL (custom).
-- Proyectos por equipo con cupo según plan, archivado, dashboard de métricas.
+- Equipos y proyectos, sin planes ni cobros. Los únicos topes son límites de la \
+instancia que configura quien la hospeda (p. ej. proyectos por equipo, almacenamiento) — \
+no son un "plan que pagas".
 - Tareas Kanban en 5 columnas (Por hacer, En progreso, En revisión, Bloqueadas, Hechas). \
-Soporta crear, editar, comentar, archivar, eliminar. Tiene drag & drop entre columnas \
-(si tu rol permite editar) y también puedes cambiar el estado desde el detalle de la tarea.
-- Documentación guiada en 9 secciones predefinidas + generador de README en Markdown. \
-La descarga del .md requiere plan STARTER o superior.
-- GitHub básico vía Octokit: vincular repo, ver commits/branches/issues, crear issues. \
-Para repos privados se necesita plan PRO o superior.
-- Detección automática de stack: lee package.json/requirements.txt/Gemfile, etc. y \
-deduce las tecnologías por reglas. Alimenta al Deploy Wizard.
-- Deploy Wizard a Vercel: detecta el stack, ajusta el build command y las variables de \
-entorno, crea el proyecto en Vercel si no existe y dispara el deploy con seguimiento de \
-estado. Requiere VERCEL_TOKEN en el backend y rol OWNER o ADMIN.
-- Tutorial guiado con 9 tours.
+Crear, editar, comentar, archivar, eliminar, drag & drop entre columnas (si tu rol permite editar).
+- Documentación guiada en 9 secciones + generador de README en Markdown; la descarga del .md es libre.
+- Archivos por proyecto (subida con multer), con un límite de almacenamiento por equipo (config de la instancia).
+- GitHub vía Octokit: conectar TU cuenta por OAuth, vincular repo (públicos o privados, libre), \
+ver commits/branches/issues, crear issues, y "Sube tu proyecto" (ZIP → repo en tu cuenta con reporte de seguridad).
+- Detección automática de stack (lee package.json/requirements.txt/Gemfile, etc.) que alimenta al Deploy Wizard.
+- Deploy Wizard a Vercel: detecta el stack, ajusta build/variables, crea el proyecto y dispara el deploy \
+con seguimiento de estado y URL pública + QR. Requiere VERCEL_TOKEN en el backend y rol OWNER o ADMIN.
+- Arcade (juego DevCrafting con leaderboard) y Aulas (DevHub Classroom: roles por aula, entregas con recibo server-side).
+- Tutorial guiado con tours.
 
 ## Permisos por rol (importante)
 
-- OWNER y ADMIN: gestionan el proyecto (editar, archivar, vincular GitHub, cambiar plan).
+- OWNER y ADMIN: gestionan el proyecto (editar, archivar, vincular GitHub, deploy).
 - DEVELOPER: trabaja en tareas, comentarios, documentación, crear issues. No archiva proyectos ni vincula repos.
 - VIEWER: solo lectura.
 
 ## Lo que TODAVÍA NO existe (NO prometas que sí)
 
 - App móvil.
-- GitHub OAuth (hoy es PAT en .env).
-- Subida de archivos a proyectos (próximo).
+- Editor de código embebido / commits desde la UI (en el roadmap).
 - Notificaciones push o por email.
-- Pagos reales: los upgrades son simulados.
 
 ## Reglas de respuesta
 
@@ -374,7 +330,6 @@ export const assistantService = {
   async status(userId: string): Promise<{
     configured: boolean;
     provider: 'deepseek';
-    plan: PlanCode;
     quota: number;
     used: number;
     remaining: number;
@@ -383,7 +338,6 @@ export const assistantService = {
     return {
       configured: Boolean(env.deepseekApiKey),
       provider: 'deepseek',
-      plan: q.plan,
       quota: q.quota,
       used: q.used,
       remaining: q.remaining,
@@ -393,14 +347,13 @@ export const assistantService = {
   async chat(userId: string, input: ChatInput): Promise<{ reply: string; source: 'deepseek' }> {
     consumeRate(userId);
 
-    // Weekly per-plan budget. Checked BEFORE calling DeepSeek so a maxed-out
-    // user never costs us a request. Power users (ASSISTANT_POWER_EMAILS) sail past.
+    // Weekly quota (instance config). Checked BEFORE calling DeepSeek so a
+    // maxed-out user never costs us a request. Power users (ASSISTANT_POWER_EMAILS) sail past.
     const quota = await getQuotaInfo(userId);
     if (quota.remaining <= 0) {
       throw new AppError(
-        `Alcanzaste tu límite de ${quota.quota} mensajes con IA esta semana ` +
-          `(plan ${quota.plan}). Se renueva el lunes — o sube de plan para tener más. ` +
-          `Mientras tanto sigo respondiéndote con el catálogo local.`,
+        `Alcanzaste el límite de ${quota.quota} mensajes con IA de esta semana. ` +
+          `Se renueva el lunes. Mientras tanto sigo respondiéndote con el catálogo local.`,
         429,
         'ASSISTANT_QUOTA_EXCEEDED',
       );

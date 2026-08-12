@@ -21,6 +21,8 @@ jobs:
         run: npm ci
       - name: Typecheck (TypeScript estricto)
         run: npm run typecheck
+      - name: Smoke tests (lógica crítica, sin DB)
+        run: npm test
       - name: Build de producción
         run: npm run build
 
